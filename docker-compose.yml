@@ -1,0 +1,79 @@
+version: '3.8'
+
+# ============================================================
+#   Clínica Piedra Azul — Infraestructura de Microservicios
+# ============================================================
+#
+# Ejecutar versión síncrona:
+#   docker-compose up rabbitmq pacientes-service citas-service
+#
+# Ejecutar versión asíncrona:
+#   docker-compose up rabbitmq pacientes-service-async citas-service-async
+#
+# Ejecutar todo:
+#   docker-compose up
+
+services:
+
+  # ── RabbitMQ (broker para comunicación asíncrona) ─────────────────────────
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: rabbitmq-piedraazul
+    ports:
+      - "5672:5672"    # AMQP (mensajería)
+      - "15672:15672"  # Management UI → http://localhost:15672 (guest/guest)
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── VERSIÓN SÍNCRONA ──────────────────────────────────────────────────────
+
+  pacientes-service:
+    build: ./pacientes-service
+    container_name: pacientes-service
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: 8081
+
+  citas-service:
+    build: ./citas-service
+    container_name: citas-service
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: 8080
+      PACIENTES_SERVICE_URL: http://pacientes-service:8081
+    depends_on:
+      - pacientes-service
+
+  # ── VERSIÓN ASÍNCRONA ─────────────────────────────────────────────────────
+
+  pacientes-service-async:
+    build: ./async-version/pacientes-service-async
+    container_name: pacientes-service-async
+    ports:
+      - "9081:8081"
+    environment:
+      SERVER_PORT: 8081
+      SPRING_RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  citas-service-async:
+    build: ./async-version/citas-service-async
+    container_name: citas-service-async
+    ports:
+      - "9080:8080"
+    environment:
+      SERVER_PORT: 8080
+      SPRING_RABBITMQ_HOST: rabbitmq
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
